@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: task-manager-backend
+    env: node
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: CORS_ORIGIN
+        value: https://sridineshinterirosshop.netlify.app,http://localhost:3000
+      - key: MONGODB_URI
+        sync: false
+    healthCheckPath: /health
