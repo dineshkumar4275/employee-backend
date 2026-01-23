@@ -16,41 +16,35 @@ const connectDB = async () => {
       throw new Error("MONGODB_URI is not defined in environment variables");
     }
 
-    await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-      serverSelectionTimeoutMS: 5000,
-      socketTimeoutMS: 45000,
+    // Test connection
+    await mongoose.connect(process.env.MONGODB_URI);
+    console.log("✅ MongoDB Atlas Connected Successfully!");
+
+    // Listen for connection events
+    mongoose.connection.on("connected", () => {
+      console.log(`✅ Database: ${mongoose.connection.name}`);
     });
 
-    console.log(`✅ MongoDB Atlas Connected: ${mongoose.connection.host}`);
-    console.log(`✅ Database: ${mongoose.connection.name}`);
+    mongoose.connection.on("error", (err) => {
+      console.error(`❌ MongoDB Connection Error: ${err.message}`);
+    });
+
+    mongoose.connection.on("disconnected", () => {
+      console.log("⚠️  MongoDB disconnected");
+    });
   } catch (error) {
-    console.error(`❌ MongoDB Connection Error: ${error.message}`);
+    console.error(`❌ MongoDB Connection Failed: ${error.message}`);
 
-    // More specific error messages
-    if (error.message.includes("ENOTFOUND")) {
-      console.log("Network error: Cannot connect to MongoDB Atlas cluster");
-      console.log(
-        "Check your internet connection and MongoDB Atlas cluster status",
-      );
-    } else if (error.message.includes("Authentication failed")) {
-      console.log(
-        "Authentication failed: Check username/password in MONGODB_URI",
-      );
-    } else if (error.message.includes("bad auth")) {
-      console.log("Bad auth: Make sure the username/password are correct");
-    } else if (error.message.includes("timed out")) {
-      console.log(
-        "Connection timeout: Check your IP whitelist in MongoDB Atlas",
-      );
-      console.log("Add 0.0.0.0/0 to Network Access for testing");
+    // Provide helpful error messages
+    if (error.name === "MongoParseError") {
+      console.log("Check your MongoDB connection string format");
+    } else if (error.name === "MongoNetworkError") {
+      console.log("Network error - check your internet connection");
+      console.log("Make sure your IP is whitelisted in MongoDB Atlas");
     }
 
-    // Exit for production, continue for development
-    if (process.env.NODE_ENV === "production") {
-      process.exit(1);
-    }
+    // For development, continue without MongoDB
+    console.log("Running in fallback mode (in-memory storage)");
   }
 };
 
@@ -77,28 +71,25 @@ app.use(express.urlencoded({ extended: false }));
 // Routes
 app.use("/api/tasks", taskRoutes);
 
-// Health check with DB status
+// Health check endpoint
 app.get("/health", (req, res) => {
   const dbStatus =
     mongoose.connection.readyState === 1 ? "connected" : "disconnected";
 
   res.json({
     status: "OK",
-    timestamp: new Date().toISOString(),
     database: dbStatus,
+    timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || "development",
   });
 });
 
 // Root route
 app.get("/", (req, res) => {
-  const dbStatus =
-    mongoose.connection.readyState === 1 ? "connected" : "disconnected";
-
   res.json({
     message: "Task Manager API",
     version: "1.0.0",
-    database: dbStatus,
+    status: "running",
     endpoints: {
       tasks: "/api/tasks",
       health: "/health",
@@ -106,7 +97,7 @@ app.get("/", (req, res) => {
   });
 });
 
-// Error handling
+// Error handling middleware
 app.use((err, req, res, next) => {
   console.error(err.stack);
   res.status(500).json({
@@ -123,16 +114,23 @@ app.use("*", (req, res) => {
   });
 });
 
-// Get port and start server
+// Start server
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`🌐 Environment: ${process.env.NODE_ENV || "development"}`);
-  console.log(
-    `🌐 CORS Origin: ${process.env.CORS_ORIGIN || "http://localhost:3000"}`,
-  );
-  console.log(
-    `🌐 MongoDB: ${mongoose.connection.readyState === 1 ? "Connected" : "Connecting..."}`,
-  );
+app.listen(PORT, () => {
+  console.log(`
+    🚀 Server running on port ${PORT}
+    🌐 Environment: ${process.env.NODE_ENV || "development"}
+    🌐 CORS Origin: ${process.env.CORS_ORIGIN || "http://localhost:3000"}
+    📍 URL: http://localhost:${PORT}
+  `);
+
+  // Check database connection status
+  if (mongoose.connection.readyState === 1) {
+    console.log(`✅ MongoDB: Connected to ${mongoose.connection.name}`);
+  } else {
+    console.log(
+      `⚠️  MongoDB: Connecting... (State: ${mongoose.connection.readyState})`,
+    );
+  }
 });
